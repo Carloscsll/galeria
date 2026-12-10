@@ -1,5 +1,4 @@
 "use client";
-import { upload } from "@vercel/blob/client";
 import type { Photo, Pick } from "./types";
 
 export const BRAND = "Carlos Casillas Fotografía";
@@ -36,7 +35,7 @@ export function tally(photos: Photo[], picks: Record<string, Pick>) {
 }
 
 /** Reduce la foto en el navegador (y opcionalmente añade marca de agua). */
-export async function resize(file: File, max: number, quality: number, mark: boolean) {
+export async function resize(file: File, max: number, quality: number, mark: boolean, maxBytes = 3_200_000) {
   const bm = await createImageBitmap(file, { imageOrientation: "from-image" });
   const r = Math.min(1, max / Math.max(bm.width, bm.height));
   const w = Math.round(bm.width * r), h = Math.round(bm.height * r);
@@ -58,22 +57,11 @@ export async function resize(file: File, max: number, quality: number, mark: boo
     x.fillStyle = "rgba(255,255,255,.75)";
     x.fillText(BRAND, w - fs, h - fs * 0.8);
   }
-  const blob = await new Promise<Blob>((res, rej) =>
-    c.toBlob((b) => (b ? res(b) : rej(new Error("No se pudo procesar la imagen"))), "image/jpeg", quality)
-  );
+  const enc = (q: number) =>
+    new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("No se pudo procesar la imagen"))), "image/jpeg", q));
+  let q = quality, blob = await enc(q);
+  while (blob.size > maxBytes && q > 0.5) blob = await enc((q -= 0.08));
   return { blob, w, h };
-}
-
-/** Sube a Vercel Blob (o al almacén local de desarrollo). */
-export async function putFile(blob: Blob, path: string, devBlob: boolean): Promise<string> {
-  if (devBlob) {
-    const fd = new FormData();
-    fd.append("file", blob, path.split("/").pop());
-    const r = await api<{ url: string }>("/api/admin/dev-upload", { method: "POST", body: fd });
-    return r.url;
-  }
-  const r = await upload(path, blob, { access: "public", handleUploadUrl: "/api/admin/upload", contentType: "image/jpeg" });
-  return r.url;
 }
 
 export const baseName = (n: string) => n.replace(/\.[^.]+$/, "");

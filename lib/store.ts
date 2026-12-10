@@ -81,5 +81,8 @@ export async function smembers(k: string): Promise<string[]> {
   return [...((mem.get(k) as string[]) || [])];
 }
 
-// Archivos de prueba en memoria (solo cuando no hay BLOB_READ_WRITE_TOKEN).
+// Archivos de prueba en memoria (solo en desarrollo, sin Vercel Blob).
 export const devBlobs: Map<string, { type: string; data: Buffer }> = ((globalThis as unknown as { __ccblob?: Map<string, { type: string; data: Buffer }> }).__ccblob ||= new Map());
+
+/** Vercel Blob conectado (token clásico o el nuevo acceso por BLOB_STORE_ID + OIDC). */
+export const blobEnabled = !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);

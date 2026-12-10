@@ -118,7 +118,7 @@ async function removeBlobs(urls: string[]) {
   const remote = urls.filter((u) => u.startsWith("https://"));
   const local = urls.filter((u) => u.startsWith("/api/dev-blob/"));
   local.forEach((u) => kv.devBlobs.delete(u.split("/").pop() || ""));
-  if (remote.length && process.env.BLOB_READ_WRITE_TOKEN) {
+  if (remote.length && kv.blobEnabled) {
     try {
       await blobDel(remote);
     } catch (e) {

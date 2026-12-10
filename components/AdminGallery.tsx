@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Header, copyText, useDialog, useToast } from "./ui";
 import { DevNotice, Login, Logout, useMe } from "./AdminHome";
 import { Progress, ProofSheet } from "./ProofSheet";
-import { api, baseName, fmtAt, fmtDate, putFile, resize, slug } from "@/lib/client";
+import { api, baseName, fmtAt, fmtDate, resize, slug } from "@/lib/client";
 import type { GalleryPayload, Photo } from "@/lib/types";
 
 export default function AdminGallery({ id }: { id: string }) {
@@ -44,24 +44,30 @@ export default function AdminGallery({ id }: { id: string }) {
   async function uploadFiles(files: File[]) {
     files = files.filter((f) => f.type.startsWith("image/"));
     if (!files.length) return toast("Elige archivos de imagen (JPG, PNG, WebP o HEIC)");
-    let ok = 0, bad = 0;
+    let ok = 0, bad = 0, lastErr = "";
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       setBusy(`Subiendo ${i + 1} de ${files.length}: ${f.name}`);
       try {
         const full = await resize(f, 2000, 0.86, wm);
-        const th = await resize(f, 700, 0.8, wm);
-        const base = `galerias/${g.id}/${slug(f.name)}`;
-        const [fullUrl, thUrl] = await Promise.all([putFile(full.blob, base + ".jpg", me!.devBlob), putFile(th.blob, base + "-th.jpg", me!.devBlob)]);
-        await api(`/api/admin/galleries/${g.id}/photos`, { method: "POST", json: { name: baseName(f.name), full: fullUrl, th: thUrl, w: th.w, h: th.h } });
+        const th = await resize(f, 700, 0.8, wm, 600_000);
+        const fd = new FormData();
+        fd.append("full", full.blob, "full.jpg");
+        fd.append("th", th.blob, "th.jpg");
+        fd.append("name", baseName(f.name));
+        fd.append("slug", slug(f.name));
+        fd.append("w", String(th.w));
+        fd.append("h", String(th.h));
+        await api(`/api/admin/galleries/${g.id}/photos`, { method: "POST", body: fd });
         ok++;
       } catch (e) {
         console.error(e);
         bad++;
+        lastErr = (e as Error).message;
       }
     }
     setBusy("");
-    toast(`${ok} fotos subidas${bad ? ` · ${bad} con error` : ""}`);
+    toast(`${ok} fotos subidas${bad ? ` · ${bad} con error: ${lastErr}` : ""}`);
     load();
   }
 
