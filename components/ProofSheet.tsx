@@ -110,6 +110,7 @@ function Lightbox({ list, index, setIndex, num, picks, admin, onToggle, onNote }
   const p = list[index];
   const k = picks[p.id]?.s || "";
   const noteRef = useRef<HTMLInputElement>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
   const saveNote = () => {
     const v = noteRef.current?.value.trim() ?? "";
     if (onNote && v !== (picks[p.id]?.note || "")) onNote(p.id, v);
@@ -145,10 +146,20 @@ function Lightbox({ list, index, setIndex, num, picks, admin, onToggle, onNote }
   return (
     <div className="lb" role="dialog" aria-modal="true" aria-label="Vista de foto">
       <header>
-        <span className="meta">Foto {num.get(p.id)} · {index + 1} de {list.length}{admin && " · " + p.name}</span>
+        <span className="meta">Foto {num.get(p.id)} · {index + 1} de {list.length}{admin && " · " + p.name}<span className="swipe"> · desliza para ver más</span></span>
         <button className="btn ghost" onClick={close}>Cerrar ✕</button>
       </header>
-      <div className="stage">
+      <div
+        className="stage"
+        onTouchStart={(e) => { const t = e.touches[0]; touch.current = { x: t.clientX, y: t.clientY }; }}
+        onTouchEnd={(e) => {
+          const s0 = touch.current, t = e.changedTouches[0];
+          touch.current = null;
+          if (!s0 || e.touches.length) return;
+          const dx = t.clientX - s0.x, dy = t.clientY - s0.y;
+          if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) move(dx < 0 ? 1 : -1);
+        }}
+      >
         <button className="nav p" aria-label="Anterior" onClick={() => move(-1)}>‹</button>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={p.full} alt={`Foto ${num.get(p.id)}`} />
@@ -157,8 +168,8 @@ function Lightbox({ list, index, setIndex, num, picks, admin, onToggle, onNote }
       <footer>
         {onToggle ? (
           <div className="row">
-            <button className={"btn k" + (k === "in" ? " on" : " ghost")} onClick={() => onToggle(p.id, "in")}>✓ Elegir <span className="meta">(E)</span></button>
-            <button className={"btn x ghost" + (k === "out" ? " on" : "")} onClick={() => onToggle(p.id, "out")}>✕ Descartar <span className="meta">(D)</span></button>
+            <button className={"btn k" + (k === "in" ? " on" : " ghost")} onClick={() => onToggle(p.id, "in")}>✓ Elegir <span className="meta kbd">(E)</span></button>
+            <button className={"btn x ghost" + (k === "out" ? " on" : "")} onClick={() => onToggle(p.id, "out")}>✕ Descartar <span className="meta kbd">(D)</span></button>
           </div>
         ) : (
           <span className="meta">{k === "in" ? "✓ Elegida por el cliente" : k === "out" ? "✕ Descartada por el cliente" : "Sin revisar"}</span>
