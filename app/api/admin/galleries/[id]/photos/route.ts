@@ -1,7 +1,7 @@
 import { put } from "@vercel/blob";
-import { addPhoto, getGallery, rid } from "@/lib/data";
+import { addPhoto, deletePhotos, getGallery, rid } from "@/lib/data";
 import { blobEnabled, devBlobs } from "@/lib/store";
-import { fail, json, requireAdmin } from "@/lib/http";
+import { body, fail, json, requireAdmin } from "@/lib/http";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -45,4 +45,15 @@ export async function POST(req: Request, { params }: Ctx) {
     console.error("Error al guardar la foto", e);
     return fail(e instanceof Error ? e.message : "No se pudo guardar la foto", 500);
   }
+}
+
+// Borrado en lote: { ids: string[] }
+export async function DELETE(req: Request, { params }: Ctx) {
+  const deny = await requireAdmin();
+  if (deny) return deny;
+  const { id } = await params;
+  const { ids } = await body<{ ids?: unknown }>(req);
+  if (!Array.isArray(ids) || !ids.length || ids.length > 2000) return fail("Lista de fotos no válida");
+  const n = await deletePhotos(id, ids.map(String));
+  return json({ deleted: n });
 }

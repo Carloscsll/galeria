@@ -1,5 +1,5 @@
-import { createGallery, listGalleries, listPhotos, listPicks } from "@/lib/data";
-import { body, json, requireAdmin } from "@/lib/http";
+import { createGallery, deleteGallery, listGalleries, listPhotos, listPicks } from "@/lib/data";
+import { body, fail, json, requireAdmin } from "@/lib/http";
 import type { Gallery } from "@/lib/types";
 
 export async function GET() {
@@ -27,4 +27,14 @@ export async function POST(req: Request) {
   if (deny) return deny;
   const g = await createGallery(await body<Partial<Gallery>>(req));
   return json({ gallery: g }, 201);
+}
+
+// Borrado en lote de galerías completas: { ids: string[] }
+export async function DELETE(req: Request) {
+  const deny = await requireAdmin();
+  if (deny) return deny;
+  const { ids } = await body<{ ids?: unknown }>(req);
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200) return fail("Lista de galerías no válida");
+  for (const id of new Set(ids.map(String))) await deleteGallery(id);
+  return json({ deleted: ids.length });
 }

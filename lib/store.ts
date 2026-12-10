@@ -63,11 +63,12 @@ export async function hset(k: string, f: string, v: unknown): Promise<void> {
   }
 }
 
-export async function hdel(k: string, f: string): Promise<void> {
-  if (redis) await redis.hdel(k, f);
+export async function hdel(k: string, ...fs: string[]): Promise<void> {
+  if (!fs.length) return;
+  if (redis) await redis.hdel(k, ...fs);
   else {
     const h = (mem.get(k) as Record<string, unknown>) || {};
-    delete h[f];
+    fs.forEach((f) => delete h[f]);
     mem.set(k, h);
   }
 }

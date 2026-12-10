@@ -89,6 +89,24 @@ export default function AdminGallery({ id }: { id: string }) {
     load();
   }
 
+  async function delMany(ids: string[]): Promise<boolean> {
+    const chosenN = ids.filter((id) => picks[id]?.s === "in").length;
+    const warn = chosenN ? ` ${chosenN} de ellas están elegidas por el cliente.` : "";
+    if ((await ask(`¿Borrar ${ids.length} ${ids.length === 1 ? "foto" : "fotos"}?${warn} No se puede deshacer.`, { yes: `Borrar ${ids.length}` })) === null) return false;
+    setBusy(`Borrando ${ids.length} fotos…`);
+    try {
+      const r = await api<{ deleted: number }>(`/api/admin/galleries/${g.id}/photos`, { method: "DELETE", json: { ids } });
+      toast(`${r.deleted} ${r.deleted === 1 ? "foto borrada" : "fotos borradas"}`);
+      return true;
+    } catch (e) {
+      toast((e as Error).message);
+      return false;
+    } finally {
+      setBusy("");
+      load();
+    }
+  }
+
   async function delGallery() {
     if ((await ask(`¿Borrar “${g.title}” y sus ${photos.length} fotos? No se puede deshacer.`, { yes: "Borrar todo" })) === null) return;
     setBusy("Borrando galería…");
@@ -171,7 +189,7 @@ export default function AdminGallery({ id }: { id: string }) {
         )}
         {busy && <p className="note" role="status">{busy}</p>}
 
-        <ProofSheet photos={photos} picks={picks} admin onDelete={delPhoto} empty="Arrastra tus fotos aquí arriba para empezar." />
+        <ProofSheet photos={photos} picks={picks} admin onDelete={delPhoto} onBulkDelete={delMany} empty="Arrastra tus fotos aquí arriba para empezar." />
       </main>
       {dlgNode}
       {toastNode}

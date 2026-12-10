@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { Header, useToast } from "./ui";
+import { useCallback, useEffect, useState } from "react";
+import { Header, useDialog, useToast } from "./ui";
 import { api, fmtAt, fmtDate } from "@/lib/client";
 import type { Gallery } from "@/lib/types";
 
@@ -73,12 +73,40 @@ export function Logout() {
 export default function AdminHome() {
   const { me, reload } = useMe();
   const { toast, node: toastNode } = useToast();
+  const { ask, node: dlgNode } = useDialog();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [deleting, setDeleting] = useState(false);
 
+  const loadRows = useCallback(() => {
+    api<{ galleries: Row[] }>("/api/admin/galleries").then((r) => setRows(r.galleries)).catch((e) => toast(e.message));
+  }, [toast]);
   useEffect(() => {
-    if (me?.admin) api<{ galleries: Row[] }>("/api/admin/galleries").then((r) => setRows(r.galleries)).catch((e) => toast(e.message));
-  }, [me?.admin, toast]);
+    if (me?.admin) loadRows();
+  }, [me?.admin, loadRows]);
+
+  const toggleSel = (id: string) => setSel((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const exitSelect = () => { setSelecting(false); setSel(new Set()); };
+
+  async function deleteSelected() {
+    const chosen = (rows || []).filter((r) => sel.has(r.gallery.id));
+    const photos = chosen.reduce((n, r) => n + r.total, 0);
+    const names = chosen.slice(0, 3).map((r) => "“" + r.gallery.title + "”").join(", ") + (chosen.length > 3 ? ` y ${chosen.length - 3} más` : "");
+    if ((await ask(`¿Borrar ${chosen.length} ${chosen.length === 1 ? "galería" : "galerías"} (${names}) con ${photos} fotos en total? Los enlaces de esos clientes dejarán de funcionar. No se puede deshacer.`, { yes: "Borrar todo" })) === null) return;
+    setDeleting(true);
+    try {
+      await api("/api/admin/galleries", { method: "DELETE", json: { ids: chosen.map((r) => r.gallery.id) } });
+      toast(`${chosen.length} ${chosen.length === 1 ? "galería borrada" : "galerías borradas"}`);
+      exitSelect();
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setDeleting(false);
+      loadRows();
+    }
+  }
 
   if (!me) return <><Header /><main className="wrap"><p className="sub">Cargando…</p></main></>;
   if (!me.admin) return <><Header /><Login configured={me.configured} onDone={reload} /></>;
@@ -119,9 +147,33 @@ export default function AdminHome() {
         {!rows ? (
           <p className="sub">Cargando galerías…</p>
         ) : rows.length ? (
+          <>
+          <div className="selbar" role="toolbar" aria-label="Selección de galerías">
+            {!selecting ? (
+              <button className="btn ghost" onClick={() => setSelecting(true)}>Seleccionar para borrar</button>
+            ) : (
+              <>
+                <span className="counts"><strong>{sel.size}</strong> seleccionadas</span>
+                <button className="btn ghost" onClick={() => setSel(sel.size === rows.length ? new Set() : new Set(rows.map((r) => r.gallery.id)))}>
+                  {sel.size === rows.length ? "Quitar todas" : `Seleccionar las ${rows.length}`}
+                </button>
+                <button className="btn danger" disabled={!sel.size || deleting} onClick={deleteSelected}>
+                  {deleting ? "Borrando…" : `Borrar ${sel.size} ${sel.size === 1 ? "galería" : "galerías"}`}
+                </button>
+                <button className="btn ghost" onClick={exitSelect}>Listo</button>
+              </>
+            )}
+          </div>
           <div className="grid">
             {rows.map(({ gallery: g, total, in: i, out: o, cover }) => (
-              <Link key={g.id} className="card" href={"/admin/g/" + g.id}>
+              <Link
+                key={g.id}
+                className={"card" + (selecting ? " selecting" : "") + (sel.has(g.id) ? " sel" : "")}
+                href={"/admin/g/" + g.id}
+                aria-pressed={selecting ? sel.has(g.id) : undefined}
+                onClick={(e) => { if (selecting) { e.preventDefault(); toggleSel(g.id); } }}
+              >
+                {selecting && <span className="selmark" aria-hidden="true">{sel.has(g.id) && "✓"}</span>}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <div className="cv">{cover && <img src={cover} alt="" loading="lazy" />}</div>
                 <h3>{g.title}</h3>
@@ -131,10 +183,12 @@ export default function AdminHome() {
               </Link>
             ))}
           </div>
+          </>
         ) : (
           <div className="empty">Aún no hay galerías. Crea la primera arriba.</div>
         )}
       </main>
+      {dlgNode}
       {toastNode}
     </>
   );

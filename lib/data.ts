@@ -96,12 +96,18 @@ export async function addPhoto(gid: string, input: Partial<Photo>): Promise<Phot
 }
 
 export async function deletePhoto(gid: string, pid: string): Promise<void> {
+  await deletePhotos(gid, [pid]);
+}
+
+/** Borra varias fotos de una galería (datos, elecciones y archivos). Devuelve cuántas borró. */
+export async function deletePhotos(gid: string, ids: string[]): Promise<number> {
   const h = await kv.hgetall<Photo>(K.photos(gid));
-  const p = h[pid];
-  if (!p) return;
-  await kv.hdel(K.photos(gid), pid);
-  await kv.hdel(K.picks(gid), pid);
-  await removeBlobs([p.full, p.th]);
+  const found = [...new Set(ids)].filter((id) => h[id]);
+  if (!found.length) return 0;
+  await kv.hdel(K.photos(gid), ...found);
+  await kv.hdel(K.picks(gid), ...found);
+  await removeBlobs(found.flatMap((id) => [h[id].full, h[id].th]));
+  return found.length;
 }
 
 export const listPicks = (gid: string) => kv.hgetall<Pick>(K.picks(gid));
@@ -119,10 +125,12 @@ async function removeBlobs(urls: string[]) {
   const local = urls.filter((u) => u.startsWith("/api/dev-blob/"));
   local.forEach((u) => kv.devBlobs.delete(u.split("/").pop() || ""));
   if (remote.length && kv.blobEnabled) {
-    try {
-      await blobDel(remote);
-    } catch (e) {
-      console.error("No se pudieron borrar archivos de Blob", e);
+    for (let i = 0; i < remote.length; i += 200) {
+      try {
+        await blobDel(remote.slice(i, i + 200));
+      } catch (e) {
+        console.error("No se pudieron borrar archivos de Blob", e);
+      }
     }
   }
 }
