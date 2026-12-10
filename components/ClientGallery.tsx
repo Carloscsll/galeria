@@ -20,22 +20,24 @@ export default function ClientGallery({ token }: { token: string }) {
   }, [base]);
   useEffect(load, [load]);
 
-  const save = useCallback(async (pid: string, patch: Partial<Pick>) => {
+  // Los cambios de cada foto se envían en orden, uno tras otro, para que el último toque sea el que queda.
+  const queue = useRef<Record<string, Promise<void>>>({});
+  const save = useCallback((pid: string, patch: Partial<Pick>) => {
     const prev = picksRef.current[pid];
     const next: Pick = { s: prev?.s || "", note: prev?.note || "", at: Date.now(), ...patch };
     picksRef.current = { ...picksRef.current, [pid]: next };
     setData((d) => (d ? { ...d, picks: picksRef.current } : d));
-    try {
-      await api(base + "/pick", { method: "POST", json: { pid, s: next.s, note: next.note } });
-      if (patch.note !== undefined) toast("Nota guardada");
-    } catch {
-      const rest = { ...picksRef.current };
-      if (prev) rest[pid] = prev; else delete rest[pid];
-      picksRef.current = rest;
-      setData((d) => (d ? { ...d, picks: rest } : d));
-      toast("No se pudo guardar. Revisa tu conexión.");
-    }
-  }, [base, toast]);
+    queue.current[pid] = (queue.current[pid] || Promise.resolve()).then(async () => {
+      const cur = picksRef.current[pid] || next;
+      try {
+        await api(base + "/pick", { method: "POST", json: { pid, s: cur.s, note: cur.note } });
+        if (patch.note !== undefined) toast("Nota guardada");
+      } catch {
+        toast("No se pudo guardar. Revisa tu conexión.");
+        load();
+      }
+    });
+  }, [base, toast, load]);
 
   if (error) return <><Header /><main className="wrap"><div className="empty"><h1>Galería no disponible</h1><p>{error}</p></div></main></>;
   if (!data) return <><Header /><main className="wrap"><p className="sub">Cargando tu galería…</p></main></>;

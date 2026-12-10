@@ -16,6 +16,7 @@ export default function AdminGallery({ id }: { id: string }) {
   const [busy, setBusy] = useState("");
   const [over, setOver] = useState(false);
   const [wm, setWm] = useState(true);
+  const [editing, setEditing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
@@ -31,6 +32,14 @@ export default function AdminGallery({ id }: { id: string }) {
     const t = setInterval(onFocus, 30000);
     return () => { document.removeEventListener("visibilitychange", onFocus); clearInterval(t); };
   }, [me?.admin, load]);
+
+  // Avisar antes de salir si hay una subida en curso.
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
 
   if (!me) return <><Header /><main className="wrap"><p className="sub">Cargando…</p></main></>;
   if (!me.admin) return <><Header /><Login configured={me.configured} onDone={reload} /></>;
@@ -63,7 +72,10 @@ export default function AdminGallery({ id }: { id: string }) {
       } catch (e) {
         console.error(e);
         bad++;
-        lastErr = (e as Error).message;
+        const msg = (e as Error).message || "";
+        lastErr = /decod|source image|InvalidState|EncodingError/i.test(msg) || (e as Error).name === "InvalidStateError"
+          ? `${f.name} no se pudo leer (si es HEIC, expórtala como JPG)`
+          : msg;
       }
     }
     setBusy("");
@@ -103,13 +115,38 @@ export default function AdminGallery({ id }: { id: string }) {
           <Progress photos={photos} picks={picks} limit={g.limit} />
         </div>
 
+        {editing && (
+          <form
+            className="new"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const f = e.currentTarget;
+              const v = (n: string) => (f.elements.namedItem(n) as HTMLInputElement).value;
+              try {
+                await api("/api/admin/galleries/" + g.id, { method: "PATCH", json: { title: v("title"), client: v("client"), date: v("date"), limit: v("limit") } });
+                setEditing(false);
+                toast("Datos guardados");
+                load();
+              } catch (x) {
+                toast((x as Error).message);
+              }
+            }}
+          >
+            <div><label htmlFor="eT">Título de la sesión</label><input id="eT" name="title" type="text" required defaultValue={g.title} /></div>
+            <div><label htmlFor="eC">Cliente</label><input id="eC" name="client" type="text" defaultValue={g.client} /></div>
+            <div><label htmlFor="eD">Fecha</label><input id="eD" name="date" type="date" defaultValue={g.date} /></div>
+            <div><label htmlFor="eL">Fotos incluidas</label><input id="eL" name="limit" type="number" min="0" defaultValue={g.limit || ""} /></div>
+            <div className="row"><button className="btn">Guardar</button><button type="button" className="btn ghost" onClick={() => setEditing(false)}>Cancelar</button></div>
+          </form>
+        )}
+
         <div
           className={"drop" + (over ? " over" : "")}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}
           onDragLeave={() => setOver(false)}
           onDrop={(e) => { e.preventDefault(); setOver(false); uploadFiles([...e.dataTransfer.files]); }}
         >
-          <p>Arrastra fotos aquí. Se suben en versión web de 2000 px para la selección; tus originales no salen de tu equipo.</p>
+          <p>Arrastra fotos aquí o pulsa “Elegir fotos”. Se suben en versión web de 2000 px para la selección; tus originales no salen de tu equipo.</p>
           <div className="row center">
             <button className="btn" disabled={!!busy} onClick={() => fileRef.current?.click()}>Elegir fotos</button>
             <label className="check">
@@ -125,6 +162,7 @@ export default function AdminGallery({ id }: { id: string }) {
           <button className="btn ghost" onClick={() => copyText(link, toast, ask, "Enlace copiado")}>Copiar enlace</button>
           <a className="btn ghost" href={`/g/${g.token}`} target="_blank" rel="noreferrer">Ver como cliente</a>
           <button className="btn ghost" disabled={!chosen.length} onClick={() => copyText(chosen.map((p) => p.name).join(", "), toast, ask, "Nombres copiados")}>Copiar nombres elegidos (Lightroom)</button>
+          <button className="btn ghost" onClick={() => setEditing((x) => !x)}>Editar datos</button>
           <button className="btn ghost" onClick={delGallery}>Borrar galería</button>
         </div>
 

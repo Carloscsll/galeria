@@ -11,7 +11,13 @@ export async function api<T = unknown>(url: string, init?: RequestInit & { json?
     cache: "no-store",
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || "Error " + res.status), { status: res.status });
+  if (!res.ok) {
+    const fallback =
+      res.status === 413 ? "La foto es demasiado grande" :
+      res.status >= 500 ? "Error del servidor (" + res.status + "). Intenta de nuevo en un momento." :
+      "Error " + res.status;
+    throw Object.assign(new Error(data.error || fallback), { status: res.status });
+  }
   return data as T;
 }
 
