@@ -1,19 +1,10 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Photo, Pick, PickState } from "@/lib/types";
 import { tally } from "@/lib/client";
+import { IconCheck, IconChevron, IconComment, IconHeart, IconTrash, IconX } from "./icons";
 
-type Filter = "all" | "in" | "out" | "r";
-
-const Check = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-);
-const Cross = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-);
-const Trash = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
-);
+export type Filter = "all" | "in" | "out" | "r" | "c";
 
 export function Progress({ photos, picks, limit }: { photos: Photo[]; picks: Record<string, Pick>; limit: number }) {
   const t = tally(photos, picks);
@@ -21,12 +12,10 @@ export function Progress({ photos, picks, limit }: { photos: Photo[]; picks: Rec
   return (
     <div className="prog">
       <div className="counts">
-        <strong>{t.i}</strong> elegidas · <strong>{t.o}</strong> descartadas · {t.r} por revisar
-        {limit > 0 && (
-          <> · <strong>{t.i}</strong> de {limit} incluidas{t.i > limit && ` (${t.i - limit} extra)`}</>
-        )}
+        <b>{t.i}</b>{limit > 0 && <> de {limit}</>} elegidas · <b>{t.o}</b> descartadas · {t.r} sin revisar
+        {limit > 0 && t.i > limit && <> · <b>{t.i - limit}</b> adicionales</>}
       </div>
-      <div className="bar"><i style={{ width: pct(t.i) }} /><b style={{ width: pct(t.o) }} /></div>
+      <div className="bar"><i style={{ width: pct(t.i) }} /><s style={{ width: pct(t.o) }} /></div>
     </div>
   );
 }
@@ -36,24 +25,46 @@ type Props = {
   picks: Record<string, Pick>;
   admin?: boolean;
   onPick?: (pid: string, s: PickState) => void;
-  onNote?: (pid: string, note: string) => void;
+  /** Guarda un comentario; resuelve true si se guardó. */
+  onNote?: (pid: string, note: string) => Promise<boolean>;
   onDelete?: (p: Photo) => void;
   onBulkDelete?: (ids: string[]) => Promise<boolean>;
-  empty: string;
+  /** Si se da, las pestañas van en una barra fija con este contenido a la derecha (vista del cliente). */
+  sticky?: ReactNode;
+  /** Contenido entre la barra y las fotos (avisos). */
+  notice?: ReactNode;
+  /** Abre la foto con este id en el visor (por ejemplo, desde la lista de comentarios). */
+  openId?: string | null;
+  onOpened?: () => void;
+  empty: ReactNode;
 };
 
-export function ProofSheet({ photos, picks, admin, onPick, onNote, onDelete, onBulkDelete, empty }: Props) {
+export function ProofSheet({ photos, picks, admin, onPick, onNote, onDelete, onBulkDelete, sticky, notice, openId, onOpened, empty }: Props) {
   const [filter, setFilter] = useState<Filter>("all");
   const [lb, setLb] = useState(-1);
+  const [lbList, setLbList] = useState<Photo[] | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
   const lastIdx = useRef(-1);
   const t = tally(photos, picks);
+  const nComments = photos.filter((p) => picks[p.id]?.note).length;
   const num = useMemo(() => new Map(photos.map((p, i) => [p.id, i + 1])), [photos]);
-  const list = filter === "all" ? photos : photos.filter((p) => (picks[p.id]?.s || "r") === filter);
+  const list =
+    filter === "all" ? photos :
+    filter === "c" ? photos.filter((p) => picks[p.id]?.note) :
+    photos.filter((p) => (picks[p.id]?.s || "r") === filter);
   const state = (pid: string) => picks[pid]?.s || "";
   const toggle = (pid: string, s: "in" | "out") => onPick?.(pid, state(pid) === s ? "" : s);
+
+  // El visor recorre una copia fija de la lista: si eliges una foto dentro de "Sin revisar", no salta a otra.
+  const openAt = (idx: number) => { setLbList(list); setLb(idx); };
+  useEffect(() => {
+    if (!openId) return;
+    const i = photos.findIndex((p) => p.id === openId);
+    if (i >= 0) { setLbList(photos); setLb(i); }
+    onOpened?.();
+  }, [openId, photos, onOpened]);
 
   // Quitar de la selección las fotos que ya no existen.
   useEffect(() => {
@@ -80,26 +91,41 @@ export function ProofSheet({ photos, picks, admin, onPick, onNote, onDelete, onB
   const allVisibleSelected = list.length > 0 && list.every((p) => sel.has(p.id));
   const exitSelect = () => { setSelecting(false); setSel(new Set()); lastIdx.current = -1; };
 
-  const F: [Filter, string, number][] = [["all", "Todas", t.t], ["in", "Elegidas", t.i], ["out", "Descartadas", t.o], ["r", "Sin revisar", t.r]];
+  const F: [Filter, string, number][] = [
+    ["all", "Todas", t.t],
+    ["in", sticky ? "Mis elegidas" : "Elegidas", t.i],
+    ["out", "Descartadas", t.o],
+    ["r", "Sin revisar", t.r],
+  ];
+  if (nComments || admin) F.push(["c", "Con comentario", nComments]);
 
-  return (
+  const tabs = (
+    <div className={"tabs" + (sticky ? "" : " chips")} role="tablist" aria-label="Filtrar fotos">
+      {F.map(([k, l, n]) => (
+        <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}>
+          {l} <span className="n">{n}</span>
+        </button>
+      ))}
+    </div>
+  );
+
+  const lbPhotos = lbList?.filter((p) => num.has(p.id)) ?? [];
+
+  const body = (
     <>
-      <div className="filters" role="toolbar" aria-label="Filtrar fotos">
-        {F.map(([k, l, n]) => (
-          <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} {n}</button>
-        ))}
-      </div>
       {onBulkDelete && photos.length > 0 && (
         <div className="selbar" role="toolbar" aria-label="Selección de fotos">
           {!selecting ? (
-            <button className="btn ghost" onClick={() => setSelecting(true)}>Seleccionar para borrar</button>
+            <button className="btn sec" onClick={() => setSelecting(true)}>Seleccionar fotos para borrar</button>
           ) : (
             <>
-              <span className="counts"><strong>{sel.size}</strong> seleccionadas</span>
-              <button className="btn ghost" onClick={() => setSel(allVisibleSelected ? new Set([...sel].filter((id) => !list.some((p) => p.id === id))) : new Set([...sel, ...list.map((p) => p.id)]))}>
-                {allVisibleSelected ? "Quitar las de este filtro" : `Seleccionar las ${list.length} de este filtro`}
+              <span className="counts"><b>{sel.size}</b> seleccionadas</span>
+              <button className="btn sec" onClick={() => setSel(allVisibleSelected ? new Set([...sel].filter((id) => !list.some((p) => p.id === id))) : new Set([...sel, ...list.map((p) => p.id)]))}>
+                {allVisibleSelected ? "Quitar las de esta vista" : `Seleccionar las ${list.length} de esta vista`}
               </button>
-              {sel.size > 0 && <button className="btn ghost" onClick={() => setSel(new Set())}>Quitar selección</button>}
+              {sel.size > 0 && <button className="btn quiet" onClick={() => setSel(new Set())}>Quitar selección</button>}
+              <span className="spacer" />
+              <button className="btn quiet" onClick={exitSelect}>Cancelar</button>
               <button
                 className="btn danger"
                 disabled={!sel.size || deleting}
@@ -112,20 +138,20 @@ export function ProofSheet({ photos, picks, admin, onPick, onNote, onDelete, onB
                   }
                 }}
               >
-                {`Borrar ${sel.size} ${sel.size === 1 ? "foto" : "fotos"}`}
+                <IconTrash size={18} /> Borrar {sel.size || ""} {sel.size === 1 ? "foto" : "fotos"}
               </button>
-              <button className="btn ghost" onClick={exitSelect}>Listo</button>
               <span className="hint">Toca las fotos para marcarlas. En computadora, Mayús + clic marca un rango.</span>
             </>
           )}
         </div>
       )}
+      {notice}
       {list.length ? (
         <div className="sheet">
           {list.map((p, idx) => {
             const k = state(p.id), n = num.get(p.id), note = picks[p.id]?.note;
             return (
-              <figure key={p.id} className={"ph " + k + (selecting ? " selecting" : "") + (sel.has(p.id) ? " sel" : "")}>
+              <figure key={p.id} className={"ph " + k + (admin ? " admin" : "") + (selecting ? " selecting" : "") + (sel.has(p.id) ? " sel" : "")} style={{ "--r": p.w && p.h ? Math.min(2.2, Math.max(0.5, p.w / p.h)) : 1.5 } as CSSProperties}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={p.th}
@@ -133,34 +159,59 @@ export function ProofSheet({ photos, picks, admin, onPick, onNote, onDelete, onB
                   loading="lazy"
                   width={p.w || undefined}
                   height={p.h || undefined}
-                  onClick={(e) => (selecting ? pickSel(idx, e.shiftKey) : setLb(idx))}
+                  onClick={(e) => (selecting ? pickSel(idx, e.shiftKey) : openAt(idx))}
                   aria-pressed={selecting ? sel.has(p.id) : undefined}
                 />
-                {selecting && <span className="selmark" aria-hidden="true">{sel.has(p.id) && <Check />}</span>}
-                <span className="no">{n}{admin && " · " + p.name}</span>
-                {note && <span className="nt" title={note}>✎ {note}</span>}
-                <div className="acts" hidden={selecting}>
-                  {onPick ? (
-                    <>
-                      <button className={"ic k" + (k === "in" ? " on" : "")} aria-pressed={k === "in"} aria-label={`Elegir foto ${n}`} onClick={() => toggle(p.id, "in")}><Check /></button>
-                      <button className={"ic x" + (k === "out" ? " on" : "")} aria-pressed={k === "out"} aria-label={`Descartar foto ${n}`} onClick={() => toggle(p.id, "out")}><Cross /></button>
-                    </>
-                  ) : k ? (
-                    <span className={"ic on " + (k === "in" ? "k" : "x")} aria-label={k === "in" ? "Elegida" : "Descartada"}>{k === "in" ? <Check /> : <Cross />}</span>
-                  ) : null}
-                </div>
-                {onDelete && !selecting && <button className="ic del" aria-label={`Borrar foto ${n}`} onClick={() => onDelete(p)}><Trash /></button>}
+                <span className="num">{admin ? p.name : n}</span>
+                {selecting ? (
+                  <span className="selmark" aria-hidden="true">{sel.has(p.id) && <IconCheck size={14} />}</span>
+                ) : !onPick && k ? (
+                  <span className={"badge " + k} title={k === "in" ? "Elegida por el cliente" : "Descartada por el cliente"}>
+                    {k === "in" ? <IconHeart size={15} filled /> : <IconX size={15} />}
+                  </span>
+                ) : null}
+                {note && !selecting && (
+                  <button className="cmt" onClick={() => openAt(idx)} title={note} aria-label={`Ver comentario de la foto ${n}`}>
+                    <IconComment size={13} filled /><span>{note}</span>
+                  </button>
+                )}
+                {onPick && !selecting && (
+                  <div className="acts">
+                    <button className={"ic k" + (k === "in" ? " on" : "")} aria-pressed={k === "in"} aria-label={`Elegir foto ${n}`} title="Elegir" onClick={() => toggle(p.id, "in")}>
+                      <IconHeart size={19} filled={k === "in"} />
+                    </button>
+                    <button className={"ic x" + (k === "out" ? " on" : "")} aria-pressed={k === "out"} aria-label={`Descartar foto ${n}`} title="Descartar" onClick={() => toggle(p.id, "out")}>
+                      <IconX size={18} />
+                    </button>
+                  </div>
+                )}
+                {onDelete && !selecting && !k && (
+                  <button className="ic del" aria-label={`Borrar foto ${p.name}`} title="Borrar foto" onClick={() => onDelete(p)}><IconTrash size={16} /></button>
+                )}
               </figure>
             );
           })}
         </div>
       ) : (
-        <div className="empty">{photos.length ? "No hay fotos en este filtro." : empty}</div>
+        <div className="empty">{photos.length ? <p>No hay fotos en esta vista.</p> : empty}</div>
       )}
-      {lb >= 0 && list.length > 0 && (
+    </>
+  );
+
+  return (
+    <>
+      {sticky ? (
+        <>
+          <div className="ctool"><div className="in">{tabs}{sticky}</div></div>
+          <div className="wrap" style={{ paddingTop: 24 }}>{body}</div>
+        </>
+      ) : (
+        <>{tabs}{body}</>
+      )}
+      {lb >= 0 && lbPhotos.length > 0 && (
         <Lightbox
-          list={list}
-          index={Math.min(lb, list.length - 1)}
+          list={lbPhotos}
+          index={Math.min(lb, lbPhotos.length - 1)}
           setIndex={setLb}
           num={num}
           picks={picks}
@@ -175,32 +226,62 @@ export function ProofSheet({ photos, picks, admin, onPick, onNote, onDelete, onB
 
 function Lightbox({ list, index, setIndex, num, picks, admin, onToggle, onNote }: {
   list: Photo[]; index: number; setIndex: (i: number) => void; num: Map<string, number>; picks: Record<string, Pick>;
-  admin?: boolean; onToggle?: (pid: string, s: "in" | "out") => void; onNote?: (pid: string, note: string) => void;
+  admin?: boolean; onToggle?: (pid: string, s: "in" | "out") => void; onNote?: (pid: string, note: string) => Promise<boolean>;
 }) {
   const p = list[index];
   const k = picks[p.id]?.s || "";
-  const noteRef = useRef<HTMLInputElement>(null);
+  const saved = picks[p.id]?.note || "";
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [status, setStatus] = useState<"" | "saving" | "saved" | "error">("");
+  const taRef = useRef<HTMLTextAreaElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
-  const saveNote = () => {
-    const v = noteRef.current?.value.trim() ?? "";
-    if (onNote && v !== (picks[p.id]?.note || "")) onNote(p.id, v);
-  };
-  const move = (d: number) => { saveNote(); setIndex((index + d + list.length) % list.length); };
-  const close = () => { saveNote(); setIndex(-1); };
+  const dirty = editing && draft.trim() !== saved;
 
+  // Al cambiar de foto: cerrar el editor y precargar la siguiente.
   useEffect(() => {
-    if (noteRef.current) noteRef.current.value = picks[p.id]?.note || "";
+    setEditing(false);
+    setStatus("");
     const nx = list[(index + 1) % list.length];
     if (nx) new Image().src = nx.full;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.id]);
 
+  const openEditor = () => {
+    setDraft(saved);
+    setStatus("");
+    setEditing(true);
+    setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }, 30);
+  };
+
+  const saveNote = async () => {
+    if (!onNote) return true;
+    const v = draft.trim();
+    if (v === saved) { setEditing(false); return true; }
+    setStatus("saving");
+    const ok = await onNote(p.id, v);
+    setStatus(ok ? "saved" : "error");
+    if (ok) setEditing(false);
+    return ok;
+  };
+
+  // Antes de moverse o cerrar, guardar lo escrito (y no perderlo si falla).
+  const leave = async (then: () => void) => {
+    if (dirty && !(await saveNote())) return;
+    setEditing(false);
+    then();
+  };
+  const move = (d: number) => leave(() => setIndex((index + d + list.length) % list.length));
+  const close = () => leave(() => setIndex(-1));
+
   useEffect(() => {
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector(".dlg")) return;
-      if (e.target === noteRef.current) {
-        if (e.key === "Enter" || e.key === "Escape") noteRef.current?.blur();
+      const typing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
+      if (typing) {
+        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); saveNote(); }
+        else if (e.key === "Escape") { e.preventDefault(); setEditing(false); setStatus(""); }
         return;
       }
       if (e.key === "ArrowRight") move(1);
@@ -208,20 +289,25 @@ function Lightbox({ list, index, setIndex, num, picks, admin, onToggle, onNote }
       else if (e.key === "Escape") close();
       else if (onToggle && (e.key === "e" || e.key === "E")) onToggle(p.id, "in");
       else if (onToggle && (e.key === "d" || e.key === "D")) onToggle(p.id, "out");
+      else if (onNote && (e.key === "c" || e.key === "C")) { e.preventDefault(); openEditor(); }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
   });
 
+  const n = num.get(p.id);
+
   return (
-    <div className="lb" role="dialog" aria-modal="true" aria-label="Vista de foto">
-      <header>
-        <span className="meta">Foto {num.get(p.id)} · {index + 1} de {list.length}{admin && " · " + p.name}<span className="swipe"> · desliza para ver más</span></span>
-        <button className="btn ghost" onClick={close}>Cerrar ✕</button>
-      </header>
+    <div className="lb" role="dialog" aria-modal="true" aria-label={`Foto ${n}`}>
+      <div className="lbtop">
+        <p className="meta">
+          {admin ? p.name : `Foto ${n}`} <span style={{ opacity: 0.6 }}>· {index + 1} de {list.length}</span>
+        </p>
+        <button className="close" onClick={close} aria-label="Cerrar visor"><IconX size={18} /> Cerrar</button>
+      </div>
       <div
         className="stage"
-        onTouchStart={(e) => { const t = e.touches[0]; touch.current = { x: t.clientX, y: t.clientY }; }}
+        onTouchStart={(e) => { if (editing) return; const t = e.touches[0]; touch.current = { x: t.clientX, y: t.clientY }; }}
         onTouchEnd={(e) => {
           const s0 = touch.current, t = e.changedTouches[0];
           touch.current = null;
@@ -230,26 +316,64 @@ function Lightbox({ list, index, setIndex, num, picks, admin, onToggle, onNote }
           if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) move(dx < 0 ? 1 : -1);
         }}
       >
-        <button className="nav p" aria-label="Anterior" onClick={() => move(-1)}>‹</button>
+        {list.length > 1 && <button className="navb p" aria-label="Foto anterior" onClick={() => move(-1)}><IconChevron dir="left" size={22} /></button>}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={p.full} alt={`Foto ${num.get(p.id)}`} />
-        <button className="nav n" aria-label="Siguiente" onClick={() => move(1)}>›</button>
+        <img key={p.id} src={p.full} alt={`Foto ${n}`} />
+        {list.length > 1 && <button className="navb n" aria-label="Foto siguiente" onClick={() => move(1)}><IconChevron size={22} /></button>}
       </div>
-      <footer>
-        {onToggle ? (
-          <div className="row">
-            <button className={"btn k" + (k === "in" ? " on" : " ghost")} onClick={() => onToggle(p.id, "in")}>✓ Elegir <span className="meta kbd">(E)</span></button>
-            <button className={"btn x ghost" + (k === "out" ? " on" : "")} onClick={() => onToggle(p.id, "out")}>✕ Descartar <span className="meta kbd">(D)</span></button>
-          </div>
-        ) : (
-          <span className="meta">{k === "in" ? "✓ Elegida por el cliente" : k === "out" ? "✕ Descartada por el cliente" : "Sin revisar"}</span>
-        )}
-        {onNote ? (
-          <input ref={noteRef} type="text" placeholder="Nota para el fotógrafo (ej. recortar, blanco y negro…)" aria-label="Nota" onBlur={saveNote} />
-        ) : (
-          picks[p.id]?.note && <span className="meta">✎ {picks[p.id].note}</span>
-        )}
-      </footer>
+
+      {editing && onNote ? (
+        <div className="cpanel">
+          <form className="in" onSubmit={(e) => { e.preventDefault(); saveNote(); }}>
+            <label htmlFor="cmt">Comentario sobre la foto {n}</label>
+            <textarea
+              id="cmt"
+              ref={taRef}
+              value={draft}
+              maxLength={1000}
+              placeholder="Por ejemplo: en blanco y negro, recortar más cerrado, quitar a la persona del fondo…"
+              onChange={(e) => { setDraft(e.target.value); if (status) setStatus(""); }}
+            />
+            <div className="row">
+              <span className="st" role="status">
+                {status === "saving" ? "Guardando…" : status === "error" ? "No se pudo guardar. Revisa tu conexión e intenta de nuevo." : `${draft.length} / 1000`}
+              </span>
+              <span className="spacer" />
+              {saved && <button type="button" className="btn sec" onClick={() => setDraft("")}>Vaciar</button>}
+              <button type="button" className="btn sec" onClick={() => { setEditing(false); setStatus(""); }}>Cancelar</button>
+              <button className="btn" disabled={status === "saving" || draft.trim() === saved}>Guardar</button>
+            </div>
+          </form>
+        </div>
+      ) : saved ? (
+        <p className="cread"><IconComment size={13} filled /> {saved}{status === "saved" && <span className="ok"> · Guardado</span>}</p>
+      ) : status === "saved" ? (
+        <p className="cread ok">Comentario borrado</p>
+      ) : null}
+
+      {!editing && (
+        <div className="lbbar">
+          {onToggle ? (
+            <>
+              <button className={"lbtn k" + (k === "in" ? " on" : "")} aria-pressed={k === "in"} onClick={() => onToggle(p.id, "in")}>
+                <IconHeart size={18} filled={k === "in"} /> {k === "in" ? "Elegida" : "Elegir"}
+              </button>
+              <button className={"lbtn x" + (k === "out" ? " on" : "")} aria-pressed={k === "out"} onClick={() => onToggle(p.id, "out")}>
+                <IconX size={17} /> {k === "out" ? "Descartada" : "Descartar"}
+              </button>
+              {onNote && (
+                <button className="lbtn" onClick={openEditor}>
+                  <IconComment size={17} filled={!!saved} /> {saved ? "Editar comentario" : "Comentar"}
+                </button>
+              )}
+            </>
+          ) : (
+            <span className="state">
+              {k === "in" ? <><IconHeart size={16} filled /> Elegida por el cliente</> : k === "out" ? <><IconX size={16} /> Descartada por el cliente</> : "Sin revisar"}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

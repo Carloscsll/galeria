@@ -1,4 +1,4 @@
-import { createGallery, deleteGallery, listGalleries, listPhotos, listPicks } from "@/lib/data";
+import { createGallery, deleteGallery, lastActivity, listGalleries, listPhotos, listPicks } from "@/lib/data";
 import { body, fail, json, requireAdmin } from "@/lib/http";
 import type { Gallery } from "@/lib/types";
 
@@ -15,7 +15,10 @@ export async function GET() {
         total: ps.length,
         in: vals.filter((p) => p.s === "in").length,
         out: vals.filter((p) => p.s === "out").length,
+        comments: vals.filter((p) => p.note).length,
         cover: ps[0]?.th || "",
+        activityAt: lastActivity(g, picks),
+        hasNew: lastActivity(g, picks) > g.seenAt,
       };
     })
   );

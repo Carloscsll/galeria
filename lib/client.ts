@@ -28,7 +28,7 @@ export function fmtDate(d: string): string {
 }
 
 export const fmtAt = (t?: number) =>
-  t ? new Date(t).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  t ? new Date(t).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "";
 
 export function tally(photos: Photo[], picks: Record<string, Pick>) {
   let i = 0, o = 0;

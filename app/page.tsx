@@ -6,9 +6,12 @@ export default function Home() {
       <div>
         <h1 className="brand">Carlos Casillas</h1>
         <p className="brandSub">Fotografía</p>
-        <p className="sub">Galerías privadas de selección. Si eres cliente, abre el enlace personal que te enviamos para elegir tus fotos.</p>
+        <p className="lead">Galerías privadas para elegir tus fotos. Si eres cliente, abre el enlace personal que te envié.</p>
       </div>
-      <Link className="lnk" href="/admin">Acceso fotógrafo</Link>
+      <footer>
+        <span>© {new Date().getFullYear()} Carlos Casillas Fotografía</span>
+        <Link href="/admin">Acceso</Link>
+      </footer>
     </main>
   );
 }

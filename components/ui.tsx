@@ -2,18 +2,18 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-export function Header({ right }: { right?: ReactNode }) {
+export function Header({ right, home = "/" }: { right?: ReactNode; home?: string }) {
   return (
     <header className="top">
-      <Link href="/" className="mark">
+      <Link href={home} className="mark">
         Carlos Casillas<small>Fotografía</small>
       </Link>
-      <div className="row">{right}</div>
+      <nav className="nav">{right}</nav>
     </header>
   );
 }
 
-type AskOpts = { yes?: string; input?: "text" | "textarea"; label?: string; value?: string; readOnly?: boolean; noCancel?: boolean };
+type AskOpts = { yes?: string; danger?: boolean; input?: "text" | "textarea"; label?: string; value?: string; readOnly?: boolean; noCancel?: boolean };
 type AskState = AskOpts & { msg: string; resolve: (v: string | null) => void };
 
 /** Diálogo propio (confirmar / pedir texto). Devuelve el texto, "" al aceptar sin campo, o null al cancelar. */
@@ -36,7 +36,7 @@ export function useDialog() {
           close(st.input ? ref.current?.value ?? "" : "");
         }}
       >
-        <p>{st.msg}</p>
+        <p style={{ whiteSpace: "pre-line" }}>{st.msg}</p>
         {st.input && (
           <>
             {st.label && <label htmlFor="dlgIn">{st.label}</label>}
@@ -49,11 +49,11 @@ export function useDialog() {
         )}
         <div className="row end">
           {!st.noCancel && (
-            <button type="button" className="btn ghost" onClick={() => close(null)}>
+            <button type="button" className="btn sec" onClick={() => close(null)}>
               Cancelar
             </button>
           )}
-          <button id="dlgYes" className="btn">{st.yes || "Aceptar"}</button>
+          <button id="dlgYes" className={"btn" + (st.danger ? " danger" : "")}>{st.yes || "Aceptar"}</button>
         </div>
       </form>
     </div>

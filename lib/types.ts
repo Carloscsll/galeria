@@ -9,6 +9,21 @@ export type Gallery = {
   limit: number; // fotos incluidas en el paquete (0 = sin límite)
   createdAt: number;
   sent: { at: number; n: number; msg: string } | null;
+  notes: string; // notas privadas del fotógrafo (nunca se envían al cliente)
+  message: string; // mensaje visible para el cliente
+  activityAt: number; // última elección, comentario o envío del cliente
+  seenAt: number; // última vez que el fotógrafo abrió la galería
+};
+
+/** Lo que ve el cliente: sin notas privadas ni marcas internas. */
+export type PublicGallery = {
+  id: string;
+  title: string;
+  client: string;
+  date: string;
+  limit: number;
+  message: string;
+  sent: Gallery["sent"];
 };
 
 export type Photo = {
@@ -24,8 +39,8 @@ export type Photo = {
 
 export type Pick = { s: PickState; note: string; at: number };
 
-export type GalleryPayload = {
-  gallery: Gallery;
+export type GalleryPayload<G = Gallery> = {
+  gallery: G;
   photos: Photo[];
   picks: Record<string, Pick>;
 };
