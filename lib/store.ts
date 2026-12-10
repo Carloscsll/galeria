@@ -36,9 +36,19 @@ export async function del(...ks: string[]): Promise<void> {
 
 export async function hgetall<T>(k: string): Promise<Record<string, T>> {
   if (redis) {
-    const r = (await redis.hgetall<Record<string, string>>(k)) || {};
+    // Sin deserialización automática, Upstash devuelve la respuesta cruda de Redis:
+    // una lista plana [campo, valor, campo, valor, …] (o un objeto en otras versiones).
+    const r = (await redis.hgetall(k)) as unknown;
     const o: Record<string, T> = {};
-    for (const f in r) o[f] = JSON.parse(r[f]) as T;
+    const put = (f: string, v: unknown) => {
+      try {
+        o[f] = (typeof v === "string" ? JSON.parse(v) : v) as T;
+      } catch {
+        console.error("Valor ilegible en", k, f);
+      }
+    };
+    if (Array.isArray(r)) for (let i = 0; i + 1 < r.length; i += 2) put(String(r[i]), r[i + 1]);
+    else if (r && typeof r === "object") for (const [f, v] of Object.entries(r)) put(f, v);
     return o;
   }
   return clone((mem.get(k) as Record<string, T>) || {});
